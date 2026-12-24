@@ -169,8 +169,9 @@ function tick() {
             type: 'finished',
             wasWorking: isWorking // 记录结束时的状态
         });
+        const finishedWorking = isWorking; // 记录刚结束的是番茄还是休息
         switchMode(); // 然后切换模式
-        startTimer(); // 倒计时结束后自动连续进入下一段
+        if (finishedWorking) startTimer(); // 番茄结束后自动进入休息，休息结束后等待手动开始
     }
 }
 
