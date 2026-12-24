@@ -170,6 +170,24 @@ function tick() {
             wasWorking: isWorking // 记录结束时的状态
         });
         switchMode(); // 然后切换模式
+        startTimer(); // 倒计时结束后自动连续进入下一段
+    }
+}
+
+function startTimer() {
+    if (!isRunning) {
+        timer = setInterval(tick, 1000);
+        isRunning = true;
+        postMessage({
+            type: 'update',
+            timeRemaining,
+            isRunning,
+            isWorking,
+            isLongBreak,
+            completedPomodoros,
+            completedCycles,
+            totalCompletedPomodoros
+        });
     }
 }
 

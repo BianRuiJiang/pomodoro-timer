@@ -1,2 +1,3 @@
 .DS_Store
 备份/
+.env.vps.local
