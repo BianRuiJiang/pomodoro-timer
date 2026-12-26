@@ -12,6 +12,7 @@
 - 不提供测试铃声入口。
 - 设置弹窗内容不得溢出，桌面端一屏展示，手机端可在弹窗内顺畅下滑。
 - 修改后验证桌面和手机视口，确保没有横向溢出或关键操作遮挡。
+- 背景音乐可在原有音乐图标上右键（手机长按）选择；默认仍为原背景音乐，新增可选项「缓风轻息」。
 
 ## 关键设计
 
@@ -23,7 +24,10 @@
 - 国内直连入口部署在 RackNerd VPS：`https://pomodoro-c7557d16.cormevuli.shop/`，静态网关复用时间记录项目的 Node 服务器（本仓库 `server/static-server.mjs`），监听 `127.0.0.1:8788`，经现有 Cloudflare Tunnel 暴露。
 - 网关支持音频 Range 请求（206 断点加载），背景音乐不必一次下载整首。
 - VPS 地址、隧道 ID、域名全部存放在 `.env.vps.local`（已加入 `.gitignore`）；以后换域名只改该文件并重新运行部署脚本。
-- 部署脚本 `scripts/deploy-pomodoro.sh` 只打包页面实际引用的 `index.html`、`pomodoroWorker.js`、`bgm.mp3`、`Summer.mp3`、`rest1.mp3`，遗留音频和旧版 HTML 不上线。
+- 部署脚本 `scripts/deploy-pomodoro.sh` 只打包页面实际引用的 `index.html`、`pomodoroWorker.js`、`bgm.mp3`、`Summer.mp3`、`rest1.mp3`、`huanfeng.mp3`，遗留音频和旧版 HTML 不上线。
+- 背景音乐曲目定义在 `index.html` 的 `musicTracks`：`default`（`bgm.mp3`）与 `huanfeng`（`huanfeng.mp3`，由 `~/Desktop/缓风轻息.mp4` 提取的 160kbps MP3，304 秒）；选择保存在 `localStorage.backgroundMusicTrack`。
+- 选曲菜单锚定音乐图标并限制在视口内，支持右键、长按、Esc 和点击外部关闭；播放中切换直接续播，暂停或未播放时切换不自动播放、不提前下载。
+- IndexedDB `pomodoro-audio-cache/audio` 按曲目分缓存键：`background-music-v1`（默认）、`background-music-v1-huanfeng`（缓风轻息）。
 
 ## 进度
 
@@ -33,6 +37,7 @@
 - 已移除页面末尾遗留的外部 Cloudflare 注入脚本。
 - 已改为按需缓存背景音乐，桌面和小屏滚动后的关闭按钮均保持可用。
 - 已改为番茄结束后自动进入休息；休息结束后停止，手动开始下一个周期。
+- 2026-12-26：背景音乐新增「缓风轻息」，右键（手机长按）音乐图标弹出选曲菜单，默认仍为原音乐，选择本地持久化。
 
 ## 验证
 
@@ -43,7 +48,9 @@
 - 背景音乐首屏请求数为 0，点击播放后才开始加载。
 - GitHub Pages 构建状态为 `built`，线上页面已确认包含吸顶设置栏和按需音频配置。
 - 2026-11-04：新增 VPS 国内直连入口并验证公网 200（首包约 1.3 秒），音频断点加载返回 206；部署脚本补上服务重启，避免更新网关后旧进程仍在运行。
+- 2026-12-26：Chrome 端到端 40 项检查通过（`1440×900` 明/暗主题右键选曲、播放中切换续播、暂停切换不自动播放、刷新保留选择并从 IndexedDB 缓存加载、设置弹窗回归；`390×844` 长按选曲；`320×568` 菜单不出界；无 JS 报错）。
 
 ## 待办
 
 - 2026-12-24：修改后 VPS 部署失败，SSH 在密钥交换前被 198.44.60.185 关闭；需先恢复 VPS/SSH 后重跑部署脚本。
+- 2026-12-26：本次背景音乐改动尚未提交和部署（GitHub Pages 需推送 `huanfeng.mp3`，VPS 需重跑部署脚本）。

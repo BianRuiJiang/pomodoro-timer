@@ -210,6 +210,69 @@
             }
         }
 
+        .music-menu {
+            position: fixed;
+            z-index: 1001;
+            min-width: 11rem;
+            padding: 0.35rem;
+            background-color: var(--card-bg);
+            border: 1px solid var(--header-border);
+            border-radius: 10px;
+            box-shadow: 0 8px 24px var(--shadow-color);
+        }
+
+        .music-menu[hidden] {
+            display: none;
+        }
+
+        .music-menu-title {
+            padding: 0.35rem 0.6rem;
+            font-size: 0.75rem;
+            color: var(--secondary-text);
+            text-align: left;
+        }
+
+        .music-menu-item {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+            width: 100%;
+            padding: 0.5rem 0.6rem;
+            border: none;
+            border-radius: 6px;
+            background: none;
+            color: var(--text-color);
+            font-size: 0.9rem;
+            text-align: left;
+            cursor: pointer;
+            transition: background-color 0.2s, color 0.2s;
+        }
+
+        .music-menu-item:hover,
+        .music-menu-item:focus-visible {
+            background-color: var(--stat-bg);
+        }
+
+        .music-menu-item:focus-visible {
+            outline: 2px solid var(--btn-bg);
+            outline-offset: -2px;
+        }
+
+        .music-menu-item[aria-checked="true"] {
+            color: var(--btn-bg);
+            font-weight: 600;
+        }
+
+        .music-menu-check {
+            width: 1em;
+            font-size: 0.8rem;
+            opacity: 0;
+        }
+
+        .music-menu-item[aria-checked="true"] .music-menu-check {
+            opacity: 1;
+        }
+
         .status {
             font-size: 1.1rem;
             font-weight: 500;
@@ -731,8 +794,9 @@
     <div class="settings-overlay" aria-hidden="true"></div>
     <div class="container">
         <div class="header">
-            <button type="button" id="music-play-pause" class="music-play-pause" title="播放/暂停背景音乐"
-                aria-label="播放或暂停背景音乐">
+            <button type="button" id="music-play-pause" class="music-play-pause"
+                title="播放/暂停背景音乐（右键选择音乐）" aria-label="播放或暂停背景音乐，右键可选择音乐"
+                aria-haspopup="menu" aria-expanded="false" aria-controls="music-menu">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                     <path
                         d="M6 13c0 1.105-1.12 2-2.5 2S1 14.105 1 13c0-1.104 1.12-2 2.5-2s2.5.896 2.5 2zm9-2c0 1.105-1.12 2-2.5 2s-2.5-.895-2.5-2 1.12-2 2.5-2 2.5.895 2.5 2z" />
@@ -831,6 +895,8 @@
         </div>
     </div>
 
+    <div id="music-menu" class="music-menu" role="menu" aria-label="选择背景音乐" hidden></div>
+
     <audio id="sound-bell" preload="auto"></audio>
     <audio id="background-music" loop preload="none">
     </audio>
@@ -860,6 +926,7 @@
             const pomodorosPerCycleInput = document.getElementById('pomodoros-per-cycle');
             const backgroundMusic = document.getElementById('background-music');
             const musicPlayPause = document.getElementById('music-play-pause');
+            const musicMenu = document.getElementById('music-menu');
             const volumeSlider = document.getElementById('volume-slider');
             const resetStatsButton = document.getElementById('btn-reset-stats');
 
@@ -871,13 +938,20 @@
             let previouslyFocusedElement = null;
             let settingsCloseTimer = null;
             let musicWasStarted = false;
-            let backgroundMusicCachePromise = null;
+            let musicLongPressTimer = null;
+            let musicLongPressAt = 0;
+            const backgroundMusicCachePromises = new Map();
             const audioCacheConfig = {
                 database: 'pomodoro-audio-cache',
-                store: 'audio',
-                backgroundMusicKey: 'background-music-v1',
-                backgroundMusicUrl: 'bgm.mp3'
+                store: 'audio'
             };
+            // 背景音乐列表：第一项是原有默认音乐，其余为可切换曲目。
+            const musicTracks = [
+                { id: 'default', name: '默认音乐', url: 'bgm.mp3', cacheKey: 'background-music-v1' },
+                { id: 'huanfeng', name: '缓风轻息', url: 'huanfeng.mp3', cacheKey: 'background-music-v1-huanfeng' }
+            ];
+            const musicTrackStorageKey = 'backgroundMusicTrack';
+            let currentMusicTrack = musicTracks[0];
 
             const worker = new Worker('pomodoroWorker.js');
 
@@ -1235,21 +1309,149 @@
 
             updateDisplay(settings.workTime * 60, false, true, false, stats.completedPomodoros, stats.completedCycles, stats.totalCompletedPomodoros);
 
+            function updateMusicButtonHint() {
+                musicPlayPause.title = `播放/暂停背景音乐：${currentMusicTrack.name}（右键选择音乐）`;
+                musicPlayPause.setAttribute('aria-label', `播放或暂停背景音乐，当前：${currentMusicTrack.name}，右键可选择音乐`);
+            }
+
+            function updateMusicMenuSelection() {
+                musicMenu.querySelectorAll('.music-menu-item').forEach((item) => {
+                    item.setAttribute('aria-checked', String(item.dataset.trackId === currentMusicTrack.id));
+                });
+                updateMusicButtonHint();
+            }
+
+            function renderMusicMenu() {
+                musicMenu.innerHTML = '';
+                const title = document.createElement('div');
+                title.className = 'music-menu-title';
+                title.textContent = '选择背景音乐';
+                musicMenu.appendChild(title);
+
+                musicTracks.forEach((track) => {
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'music-menu-item';
+                    item.setAttribute('role', 'menuitemradio');
+                    item.setAttribute('aria-checked', String(track.id === currentMusicTrack.id));
+                    item.dataset.trackId = track.id;
+
+                    const check = document.createElement('span');
+                    check.className = 'music-menu-check';
+                    check.setAttribute('aria-hidden', 'true');
+                    check.textContent = '✓';
+
+                    const name = document.createElement('span');
+                    name.className = 'music-menu-name';
+                    name.textContent = track.name;
+
+                    item.append(check, name);
+                    item.addEventListener('click', () => {
+                        selectMusicTrack(track.id);
+                        closeMusicMenu();
+                        musicPlayPause.focus({ preventScroll: true });
+                    });
+                    musicMenu.appendChild(item);
+                });
+            }
+
+            function closeMusicMenu() {
+                if (musicMenu.hidden) return;
+                musicMenu.hidden = true;
+                musicPlayPause.setAttribute('aria-expanded', 'false');
+            }
+
+            function openMusicMenu() {
+                musicMenu.hidden = false;
+                musicPlayPause.setAttribute('aria-expanded', 'true');
+                // 以音乐图标为锚点显示菜单，并限制在视口范围内。
+                const buttonRect = musicPlayPause.getBoundingClientRect();
+                const margin = 8;
+                const maxLeft = Math.max(margin, window.innerWidth - musicMenu.offsetWidth - margin);
+                const maxTop = Math.max(margin, window.innerHeight - musicMenu.offsetHeight - margin);
+                const left = Math.min(Math.max(margin, buttonRect.left), maxLeft);
+                const top = Math.min(buttonRect.bottom + 6, maxTop);
+                musicMenu.style.left = `${Math.round(left)}px`;
+                musicMenu.style.top = `${Math.round(top)}px`;
+                const currentItem = musicMenu.querySelector('.music-menu-item[aria-checked="true"]');
+                if (currentItem) currentItem.focus({ preventScroll: true });
+            }
+
+            function loadMusicSelection() {
+                let savedTrackId = null;
+                try {
+                    savedTrackId = localStorage.getItem(musicTrackStorageKey);
+                } catch (error) {
+                    console.warn('读取背景音乐选择失败：', error);
+                }
+                currentMusicTrack = musicTracks.find((track) => track.id === savedTrackId) || musicTracks[0];
+                renderMusicMenu();
+                updateMusicButtonHint();
+            }
+
             musicPlayPause.addEventListener('click', () => {
+                // 长按刚打开菜单时，不要顺带触发播放/暂停。
+                if (musicLongPressAt && Date.now() - musicLongPressAt < 800) return;
+                if (!musicMenu.hidden) {
+                    closeMusicMenu();
+                    return;
+                }
                 if (backgroundMusic.paused) {
                     musicWasStarted = true;
                     if (!backgroundMusic.getAttribute('src')) {
-                        setBackgroundMusicSource(audioCacheConfig.backgroundMusicUrl);
+                        setBackgroundMusicSource(currentMusicTrack);
                     }
                     backgroundMusic.play().then(() => {
                         musicPlayPause.classList.add('playing');
-                        cacheBackgroundMusic();
+                        cacheBackgroundMusic(currentMusicTrack);
                     }).catch(err => console.error('播放背景音乐失败:', err));
                 } else {
                     backgroundMusic.pause();
                     musicPlayPause.classList.remove('playing');
                 }
             });
+
+            musicPlayPause.addEventListener('contextmenu', (event) => {
+                event.preventDefault();
+                if (musicMenu.hidden) {
+                    openMusicMenu();
+                } else {
+                    closeMusicMenu();
+                }
+            });
+
+            // 手机端没有右键，长按音乐图标同样打开选曲菜单。
+            musicPlayPause.addEventListener('touchstart', (event) => {
+                if (event.touches.length !== 1) return;
+                clearTimeout(musicLongPressTimer);
+                musicLongPressTimer = setTimeout(() => {
+                    musicLongPressTimer = null;
+                    musicLongPressAt = Date.now();
+                    openMusicMenu();
+                }, 550);
+            }, { passive: true });
+
+            ['touchend', 'touchcancel', 'touchmove'].forEach((type) => {
+                musicPlayPause.addEventListener(type, () => {
+                    clearTimeout(musicLongPressTimer);
+                    musicLongPressTimer = null;
+                }, { passive: true });
+            });
+
+            document.addEventListener('click', (event) => {
+                if (musicMenu.hidden) return;
+                if (musicMenu.contains(event.target) || musicPlayPause.contains(event.target)) return;
+                closeMusicMenu();
+            });
+
+            document.addEventListener('keydown', (event) => {
+                if (event.key !== 'Escape' || musicMenu.hidden) return;
+                event.preventDefault();
+                closeMusicMenu();
+                musicPlayPause.focus({ preventScroll: true });
+            });
+
+            window.addEventListener('resize', closeMusicMenu);
 
             volumeSlider.addEventListener('input', () => {
                 backgroundMusic.volume = volumeSlider.value / 100;
@@ -1310,28 +1512,63 @@
                 }));
             }
 
-            function setBackgroundMusicSource(source) {
+            function setBackgroundMusicSource(track, source) {
                 if (backgroundMusic.dataset.objectUrl) {
                     URL.revokeObjectURL(backgroundMusic.dataset.objectUrl);
+                    delete backgroundMusic.dataset.objectUrl;
                 }
 
+                backgroundMusic.dataset.trackId = track.id;
                 if (source instanceof Blob) {
                     const objectUrl = URL.createObjectURL(source);
                     backgroundMusic.dataset.objectUrl = objectUrl;
+                    backgroundMusic.dataset.audioCached = 'true';
                     backgroundMusic.src = objectUrl;
                 } else {
-                    delete backgroundMusic.dataset.objectUrl;
-                    backgroundMusic.src = source;
+                    backgroundMusic.dataset.audioCached = 'false';
+                    backgroundMusic.src = track.url;
                 }
                 backgroundMusic.load();
             }
 
-            function cacheBackgroundMusic() {
-                if (backgroundMusic.dataset.audioCached === 'true' || backgroundMusicCachePromise) {
-                    return backgroundMusicCachePromise;
+            function selectMusicTrack(trackId) {
+                const nextTrack = musicTracks.find((track) => track.id === trackId);
+                if (!nextTrack || nextTrack.id === currentMusicTrack.id) return;
+
+                const wasPlaying = !backgroundMusic.paused;
+                const hadSource = Boolean(backgroundMusic.getAttribute('src'));
+                currentMusicTrack = nextTrack;
+                try {
+                    localStorage.setItem(musicTrackStorageKey, nextTrack.id);
+                } catch (error) {
+                    console.warn('保存背景音乐选择失败：', error);
+                }
+                updateMusicMenuSelection();
+
+                // 还没播放过时不预先加载新曲目，保持“点击播放后才下载”的约定。
+                if (!wasPlaying && !hadSource) return;
+
+                setBackgroundMusicSource(nextTrack);
+                if (wasPlaying) {
+                    backgroundMusic.play().then(() => {
+                        musicPlayPause.classList.add('playing');
+                        cacheBackgroundMusic(nextTrack);
+                    }).catch((error) => {
+                        console.error('切换背景音乐后播放失败：', error);
+                        musicPlayPause.classList.remove('playing');
+                    });
+                }
+            }
+
+            function cacheBackgroundMusic(track) {
+                if (backgroundMusic.dataset.audioCached === 'true' && backgroundMusic.dataset.trackId === track.id) {
+                    return Promise.resolve();
+                }
+                if (backgroundMusicCachePromises.has(track.id)) {
+                    return backgroundMusicCachePromises.get(track.id);
                 }
 
-                backgroundMusicCachePromise = fetch(audioCacheConfig.backgroundMusicUrl, { cache: 'force-cache' })
+                const cachePromise = fetch(track.url, { cache: 'force-cache' })
                     .then((response) => {
                         if (!response.ok && response.status !== 0) {
                             throw new Error(`背景音乐请求失败：${response.status}`);
@@ -1342,31 +1579,35 @@
                         if (!blob.size) {
                             throw new Error('背景音乐文件为空');
                         }
-                        return writeCachedAudio(audioCacheConfig.backgroundMusicKey, blob);
+                        return writeCachedAudio(track.cacheKey, blob);
                     })
                     .then(() => {
-                        backgroundMusic.dataset.audioCached = 'true';
+                        if (backgroundMusic.dataset.trackId === track.id) {
+                            backgroundMusic.dataset.audioCached = 'true';
+                        }
                     })
                     .catch((error) => {
-                        backgroundMusicCachePromise = null;
+                        backgroundMusicCachePromises.delete(track.id);
                         console.warn('背景音乐本地缓存失败，将继续使用浏览器缓存：', error);
                     });
 
-                return backgroundMusicCachePromise;
+                backgroundMusicCachePromises.set(track.id, cachePromise);
+                return cachePromise;
             }
 
             async function loadBackgroundMusic() {
+                const track = currentMusicTrack;
                 try {
-                    const cachedBlob = await readCachedAudio(audioCacheConfig.backgroundMusicKey);
-                    if (cachedBlob && cachedBlob.size > 0 && !musicWasStarted && backgroundMusic.paused) {
-                        setBackgroundMusicSource(cachedBlob);
-                        backgroundMusic.dataset.audioCached = 'true';
+                    const cachedBlob = await readCachedAudio(track.cacheKey);
+                    if (cachedBlob && cachedBlob.size > 0 && !musicWasStarted && backgroundMusic.paused && currentMusicTrack.id === track.id) {
+                        setBackgroundMusicSource(track, cachedBlob);
                     }
                 } catch (error) {
                     console.warn('读取背景音乐本地缓存失败：', error);
                 }
             }
 
+            loadMusicSelection();
             loadMusicSettings();
             loadBackgroundMusic();
 

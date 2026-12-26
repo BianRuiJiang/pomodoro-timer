@@ -22,7 +22,7 @@ fi
 
 test -s "$DIST_TARBALL" || {
   # 只打包页面实际引用的文件，遗留音频和旧版 HTML 不上线。
-  tar -czf "$DIST_TARBALL" -C "$PROJECT_ROOT" index.html pomodoroWorker.js bgm.mp3 Summer.mp3 rest1.mp3
+  tar -czf "$DIST_TARBALL" -C "$PROJECT_ROOT" index.html pomodoroWorker.js bgm.mp3 Summer.mp3 rest1.mp3 huanfeng.mp3
 }
 test -f "$SERVER_SOURCE"
 
